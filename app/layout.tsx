@@ -2,13 +2,8 @@ import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { Geist_Mono, Inter_Tight } from "next/font/google";
 import Script from "next/script";
-import { AdSenseLoader } from "@/components/ads/AdSenseLoader";
-import { Loader } from "@/components/chrome/Loader";
-import { PageTransitionProvider } from "@/components/chrome/PageTransition";
-import { PillNav } from "@/components/chrome/PillNav";
+import { SiteChrome } from "@/components/chrome/SiteChrome";
 import { SiteFooter } from "@/components/chrome/SiteFooter";
-import { SiteHeader } from "@/components/chrome/SiteHeader";
-import { SmoothScroll } from "@/components/chrome/SmoothScroll";
 import "./globals.css";
 
 const interTight = Inter_Tight({
@@ -55,17 +50,7 @@ export default function RootLayout({
         <Script id="loader-flag" strategy="beforeInteractive">
           {LOADER_FLAG}
         </Script>
-        <PageTransitionProvider>
-          <AdSenseLoader />
-          <SmoothScroll />
-          <Loader />
-          <SiteHeader />
-          <main id="main" className="flex-1 pt-20">
-            {children}
-          </main>
-          <SiteFooter />
-          <PillNav />
-        </PageTransitionProvider>
+        <SiteChrome footer={<SiteFooter />}>{children}</SiteChrome>
       </body>
     </html>
   );

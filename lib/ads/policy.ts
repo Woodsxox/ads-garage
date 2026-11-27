@@ -28,3 +28,13 @@ export function adsenseClient(): string {
 export function adsenseConfigured(): boolean {
   return /^ca-pub-\d{16}$/.test(adsenseClient());
 }
+
+/**
+ * Testing aid: with NEXT_PUBLIC_AD_PLACEHOLDERS=true and no real publisher ID, every live-ad slot
+ * renders a labelled placeholder box, so placements and view tracking can be checked before
+ * AdSense approves the site. It never shows once a real publisher ID is set. Leave it off in
+ * production.
+ */
+export function adPlaceholdersEnabled(): boolean {
+  return process.env.NEXT_PUBLIC_AD_PLACEHOLDERS === "true" && !adsenseConfigured();
+}

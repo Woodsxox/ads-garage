@@ -1,0 +1,50 @@
+/*
+ * Admin dashboard tokens. The admin is dark only, like the public site: a deliberate single theme.
+ * Surfaces and text come from the site's tokens (globals.css); the series colors are the validated
+ * categorical slots for a dark surface, checked against #151515 (all pass: CVD separation 8.4+,
+ * normal-vision 19.3+, contrast 3:1+). Assign them in order, never by rank.
+ */
+.admin-root {
+  color-scheme: dark;
+  --canvas: #0b0b0b;
+  --surface: #151515;
+  --ink: #f2f2ef;
+  --ink-secondary: #c2c2bb;
+  --ink-muted: #8d8d86;
+  --grid: rgb(255 255 255 / 0.07);
+  --accent: #1eff66;
+  --good-ink: #46d97d;
+
+  --series-1: #3987e5;
+  --series-2: #d95926;
+  --series-3: #199e70;
+  --series-4: #c98500;
+  --series-5: #d55181;
+  --series-6: #008300;
+
+  /* Reserved for state, never for a series. Always shown with a label. */
+  --status-good: #0ca30c;
+  --status-warning: #fab219;
+  --status-serious: #ec835a;
+  --status-critical: #d03b3b;
+  --status-idle: #4a4a46;
+
+  background: var(--canvas);
+  color: var(--ink);
+}
+
+@keyframes admin-avatar-bob {
+  0%, 100% { transform: translateY(0) rotate(0deg); }
+  30% { transform: translateY(-5px) rotate(-2.5deg); }
+  60% { transform: translateY(-2px) rotate(1.5deg); }
+}
+@keyframes admin-avatar-shadow {
+  0%, 100% { transform: scaleX(1); opacity: 0.45; }
+  30% { transform: scaleX(0.82); opacity: 0.3; }
+}
+.admin-avatar-figure { animation: admin-avatar-bob 3.2s ease-in-out infinite; transform-origin: 50% 100%; }
+.admin-avatar-shadow { animation: admin-avatar-shadow 3.2s ease-in-out infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+  .admin-avatar-figure, .admin-avatar-shadow { animation: none; }
+}

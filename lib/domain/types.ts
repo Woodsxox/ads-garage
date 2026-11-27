@@ -152,6 +152,8 @@ export type ConnectedAccount = {
   accountName: string;
   accountId: string;
   connectedAt: string;
+  /** True while the server's connector is a simulation. */
+  simulated?: boolean;
 };
 
 export type CheckResult = { id: string; label: string; status: "pass" | "warn" | "fail"; detail: string };

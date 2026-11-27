@@ -8,6 +8,7 @@ import { ButtonLink } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
 import { StateBadge } from "@/components/ui/StateBadge";
 import { destinationUrl, isAdMessage } from "@/lib/ads/ad-document";
+import { track, trackDemoMessage } from "@/lib/analytics/track";
 import { canEmbed } from "@/lib/ads/embed";
 import { FORMAT_META } from "@/lib/domain/meta";
 import type { Ad } from "@/lib/domain/types";
@@ -131,11 +132,17 @@ export function SandboxViewer({ ad, adDoc, landingDoc }: { ad: Ad; adDoc: string
     return () => clearInterval(id);
   }, [total, onAd, runId]);
 
+  // Opening a demo ad counts as one view of it.
+  useEffect(() => {
+    track({ source: "demo", adId: ad.id, type: "impression" });
+  }, [ad.id]);
+
   // The one channel from the ad to this page. Anything else is ignored.
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
       if (event.source !== frameRef.current?.contentWindow || !isAdMessage(event.data)) return;
       const { type, key } = event.data;
+      trackDemoMessage(ad.id, type, key);
       if (type === "interaction") {
         setDone((prev) => (prev.includes(key) ? prev : [...prev, key]));
       } else if (type === "navigate") {

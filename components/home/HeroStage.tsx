@@ -6,6 +6,7 @@ import { AdFrame } from "@/components/sandbox/AdFrame";
 import { Icon } from "@/components/ui/Icon";
 import { StateBadge } from "@/components/ui/StateBadge";
 import { isAdMessage } from "@/lib/ads/ad-document";
+import { trackDemoMessage } from "@/lib/analytics/track";
 import type { AdAvailability } from "@/lib/domain/types";
 
 export type HeroItem = {
@@ -31,12 +32,13 @@ export function HeroStage({ items }: { items: HeroItem[] }) {
     const onMessage = (event: MessageEvent) => {
       if (event.source !== frame.current?.contentWindow || !isAdMessage(event.data)) return;
       const { type, key } = event.data;
+      trackDemoMessage(item.id, type, key);
       const label = type === "navigate" ? "navigate → destination (opens in the sandbox)" : key;
       setEvents((prev) => [label, ...prev].slice(0, 3));
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, []);
+  }, [item.id]);
 
   const select = (i: number) => {
     setIndex(i);

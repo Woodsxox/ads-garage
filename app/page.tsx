@@ -100,7 +100,7 @@ const FAQ = [
 function HeroColumn({ tiles, duration, reverse = false }: { tiles: Ad[]; duration: number; reverse?: boolean }) {
   return (
     <div className="hidden h-[calc(100svh-10rem)] w-[17vw] min-w-[190px] max-w-[330px] flex-col gap-3 self-center md:flex">
-      <SponsoredSlot variant="column" />
+      <SponsoredSlot variant="column" placement={reverse ? "home-column-right" : "home-column-left"} />
       <Marquee axis="y" reverse={reverse} duration={duration} className="min-h-0 flex-1">
         {tiles.map((ad) => (
           <DemoTile key={ad.id} ad={ad} fit height={320} className="w-full" />
@@ -289,7 +289,7 @@ export default function HomePage() {
         </ul>
       </section>
 
-      <SponsoredSlot />
+      <SponsoredSlot placement="home-banner" />
 
       {/* Real, demo and yours */}
       <section className="mx-auto max-w-[1800px] px-4 py-28 sm:px-6" aria-labelledby="kinds-heading">

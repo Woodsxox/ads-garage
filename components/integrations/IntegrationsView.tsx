@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { AuthForm } from "@/components/account/AuthForm";
 import { ConnectModal } from "@/components/integrations/ConnectModal";
 import { PublishWizard } from "@/components/integrations/PublishWizard";
 import { Button, ButtonLink } from "@/components/ui/Button";
@@ -8,10 +9,9 @@ import { Icon } from "@/components/ui/Icon";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Pill } from "@/components/ui/Pill";
 import { PLATFORMS } from "@/lib/demo/platforms";
-import type { CampaignStatus, CapabilityLevel, Platform, PlatformId } from "@/lib/domain/types";
+import { planAtLeast, useMyAccounts, useMyCampaigns, usePlan, useSession } from "@/lib/account/data";
+import type { CampaignStatus, CapabilityLevel, ConnectedAccount, Platform, PlatformId } from "@/lib/domain/types";
 import { integrationsService } from "@/lib/services";
-import { useAccounts, useCampaigns, useNow } from "@/lib/services/hooks";
-import { deriveStatus } from "@/lib/services/mock/integrations";
 
 const LEVEL: Record<CapabilityLevel, { label: string; dot: "good" | "accent" | "chalk" }> = {
   likely: { label: "Likely supported", dot: "good" },
@@ -27,15 +27,30 @@ const STATUS: Record<CampaignStatus, { label: string; dot: "good" | "accent" | "
   paused: { label: "Paused", dot: "bad" },
 };
 
-function PlatformCard({ platform, onConnect }: { platform: Platform; onConnect: (p: Platform) => void }) {
-  const accounts = useAccounts();
-  const account = accounts.find((a) => a.platformId === platform.id);
+function PlatformCard({
+  platform,
+  account,
+  canPublish,
+  onConnect,
+}: {
+  platform: Platform;
+  account: ConnectedAccount | undefined;
+  canPublish: boolean;
+  onConnect: (p: Platform) => void;
+}) {
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const disconnect = async () => {
     setBusy(true);
-    await integrationsService.disconnect(platform.id);
-    setBusy(false);
+    setError(null);
+    try {
+      await integrationsService.disconnect(platform.id);
+    } catch {
+      setError("Couldn't disconnect. Try again.");
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
@@ -47,7 +62,7 @@ function PlatformCard({ platform, onConnect }: { platform: Platform; onConnect: 
             {platform.name}
           </h3>
           <Pill dot={account ? "good" : "chalk"} className="shrink-0">
-            {account ? "Connected (demo)" : "Not connected"}
+            {account ? (account.simulated ? "Connected (simulated)" : "Connected") : "Not connected"}
           </Pill>
         </div>
         <p className="mt-3 font-body text-sm leading-6 text-chalk/60">{platform.blurb}</p>
@@ -81,25 +96,45 @@ function PlatformCard({ platform, onConnect }: { platform: Platform; onConnect: 
       </div>
       <div className="flex flex-wrap gap-2 p-6 pt-2">
         {account ? (
-          <Button size="sm" variant="ghost" onClick={disconnect} disabled={busy}>
+          <Button size="sm" variant="ghost" onClick={() => void disconnect()} disabled={busy}>
             {busy ? "Disconnecting…" : "Disconnect"}
           </Button>
-        ) : (
+        ) : canPublish ? (
           <Button size="sm" onClick={() => onConnect(platform)}>
-            Connect (demo)
+            Connect
           </Button>
+        ) : (
+          <ButtonLink href="/plans" size="sm" variant="ghost">
+            <Icon name="lock" size={12} /> Needs Pro
+          </ButtonLink>
         )}
         <ButtonLink href={platform.dashboardUrl} external size="sm" variant="ghost">
           {platform.dashboardLabel} <Icon name="external" size={12} />
         </ButtonLink>
+        {error ? (
+          <p role="alert" className="w-full font-body text-xs text-flag">
+            {error}
+          </p>
+        ) : null}
       </div>
     </li>
   );
 }
 
 function CampaignList() {
-  const campaigns = useCampaigns();
-  const now = useNow(1000);
+  const { data, loading, reload } = useMyCampaigns();
+  const campaigns = data ?? [];
+  const pending = campaigns.some((c) => c.status === "in_review" || c.status === "approved");
+
+  // While a campaign is under review, check its status every few seconds.
+  useEffect(() => {
+    if (!pending) return;
+    const id = setInterval(reload, 4000);
+    return () => clearInterval(id);
+  }, [pending, reload]);
+
+  if (loading && campaigns.length === 0) return <p className="font-body text-sm text-chalk/55">Loading your campaigns…</p>;
+  if (campaigns.length === 0) return <p className="font-body text-sm text-chalk/55">No campaigns yet. Publish one above and it appears here.</p>;
 
   return (
     <div className="overflow-x-auto border-y border-white/15">
@@ -116,7 +151,7 @@ function CampaignList() {
         </thead>
         <tbody>
           {campaigns.map((c) => {
-            const status = STATUS[deriveStatus(c, now || Date.parse(c.submittedAt ?? "2026-01-01"))];
+            const status = STATUS[c.status];
             const platform = PLATFORMS.find((p) => p.id === c.platformId);
             return (
               <tr key={c.id} className="border-b border-white/10 transition-colors last:border-0 hover:bg-white/[0.03]">
@@ -148,6 +183,24 @@ function CampaignList() {
 
 export function IntegrationsView({ initialDesignId, initialPlatformId }: { initialDesignId: string | null; initialPlatformId: PlatformId | null }) {
   const [connecting, setConnecting] = useState<Platform | null>(null);
+  const session = useSession();
+  const { planId, signedIn } = usePlan();
+  const accounts = useMyAccounts();
+  const canPublish = planAtLeast(planId, "pro");
+
+  if (session.status === "signed-out") {
+    return (
+      <div className="mx-auto grid max-w-[1100px] gap-12 px-4 pb-16 pt-10 sm:px-6 lg:grid-cols-[1fr_420px]">
+        <PageHeader eyebrow="Integrations" title="Publish to ad platforms">
+          Connect Google Ads, YouTube, TikTok or Meta and publish your designs from Ads Garage. Publishing is part of the
+          Pro plan. Sign in to continue.
+        </PageHeader>
+        <div className="rounded-xl bg-bay-wall p-6">
+          <AuthForm />
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="mx-auto max-w-[1800px] px-4 pb-8 pt-10 sm:px-6">
@@ -159,9 +212,20 @@ export function IntegrationsView({ initialDesignId, initialPlatformId }: { initi
       <div className="flex gap-3 rounded-xl bg-white/[0.06] p-5" role="note">
         <Icon name="info" size={18} className="mt-0.5 shrink-0 text-hazard" />
         <p className="font-body text-sm leading-6 text-chalk/75">
-          <strong className="font-semibold text-chalk">Demo preview of a Pro workflow.</strong> No account is contacted,
-          no OAuth happens and no campaign is created. Each platform decides what third-party apps may publish, so the
-          capability labels below are working assumptions to verify, not promises.
+          <strong className="font-semibold text-chalk">Simulated connections.</strong> Your connections and campaigns are
+          saved to your account, but until each platform approves Ads Garage, no real ad account is contacted and nothing
+          is published. Each platform decides what third-party apps may do, so the capability labels below are working
+          assumptions to verify.
+          {signedIn && !canPublish ? (
+            <>
+              {" "}
+              Connecting and publishing need the{" "}
+              <a href="/plans" className="text-hazard underline underline-offset-2">
+                Pro plan
+              </a>
+              .
+            </>
+          ) : null}
         </p>
       </div>
 
@@ -171,7 +235,13 @@ export function IntegrationsView({ initialDesignId, initialPlatformId }: { initi
         </h2>
         <ul className="mt-px grid hairlines md:grid-cols-2 xl:grid-cols-4">
           {PLATFORMS.map((platform) => (
-            <PlatformCard key={platform.id} platform={platform} onConnect={setConnecting} />
+            <PlatformCard
+              key={platform.id}
+              platform={platform}
+              account={accounts.data?.find((a) => a.platformId === platform.id)}
+              canPublish={canPublish}
+              onConnect={setConnecting}
+            />
           ))}
         </ul>
         <p className="mt-3 font-body text-xs text-chalk/50">More platforms can be added once their developer APIs are reviewed.</p>
@@ -192,12 +262,9 @@ export function IntegrationsView({ initialDesignId, initialPlatformId }: { initi
               Campaigns
             </h2>
             <p className="mt-1 max-w-2xl font-body text-sm text-chalk/60">
-              Status as it will appear after publishing. Campaigns you submit here progress through review on a timer.
+              Every campaign you publish, with its status from the platform. Simulated campaigns move through review on a timer.
             </p>
           </div>
-          <button type="button" onClick={() => integrationsService.reset()} className="font-mono text-[11px] uppercase tracking-[0.04em] text-chalk/50 underline underline-offset-4 hover:text-hazard">
-            Reset demo connections and campaigns
-          </button>
         </div>
         <div className="mt-5">
           <CampaignList />

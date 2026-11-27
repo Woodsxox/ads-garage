@@ -3,7 +3,10 @@ import type { SubscriptionStatus } from '../subscription.entity.js';
 
 export type PaidPlanId = Exclude<PlanId, 'starter'>;
 
-/** A provider-neutral webhook event. Only subscription changes matter to entitlements. */
+/**
+ * A provider-neutral webhook event. Subscription changes drive entitlements; payments and refunds
+ * feed the revenue ledger.
+ */
 export type BillingWebhookEvent = { id: string; type: string; occurredAt: Date } & (
   | {
       kind: 'subscription';
@@ -15,6 +18,22 @@ export type BillingWebhookEvent = { id: string; type: string; occurredAt: Date }
       subscriptionId: string;
       currentPeriodEnd: Date | null;
       cancelAtPeriodEnd: boolean;
+    }
+  | {
+      kind: 'payment';
+      invoiceId: string;
+      customerId: string | null;
+      /** Whole cents actually collected. */
+      amountCents: number;
+      currency: string;
+    }
+  | {
+      kind: 'refund';
+      chargeId: string;
+      customerId: string | null;
+      /** Total refunded on the charge so far, in whole cents. Grows with each partial refund. */
+      amountRefundedCents: number;
+      currency: string;
     }
   | { kind: 'ignored' }
 );

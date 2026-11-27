@@ -7,6 +7,30 @@ export interface ConnectedAccountInfo {
   accountName: string;
 }
 
+/** One day of a campaign's results, as the platform reports them. */
+export interface DailyCampaignMetrics {
+  impressions: number;
+  clicks: number;
+  views: number;
+  completions: number;
+  engagements: number;
+  conversions: number;
+  /** What the advertiser spent that day, in whole cents of `currency`. */
+  spendCents: number;
+  currency: string;
+}
+
+/** What a connector needs to look a campaign up on its platform. */
+export interface CampaignRef {
+  id: string;
+  platformId: PlatformId;
+  externalId: string | null;
+  dailyBudgetCents: number;
+  startDate: string;
+  endDate: string;
+  submittedAt: Date;
+}
+
 export interface CampaignSubmission {
   platformId: PlatformId;
   accountId: string;
@@ -31,4 +55,6 @@ export abstract class PlatformConnector {
   abstract submitCampaign(input: CampaignSubmission): Promise<{ externalId: string }>;
   /** Current status. A real connector asks the platform; the mock derives it from elapsed time. */
   abstract statusOf(campaign: { submittedAt: Date; status: CampaignStatus }, now: Date): CampaignStatus;
+  /** A campaign's results for one `YYYY-MM-DD` day, or null when it did not run that day. */
+  abstract fetchMetrics(campaign: CampaignRef, day: string): Promise<DailyCampaignMetrics | null>;
 }

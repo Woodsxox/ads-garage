@@ -10,6 +10,7 @@ import { Pill } from "@/components/ui/Pill";
 import { StateBadge } from "@/components/ui/StateBadge";
 import { Tabs, tabIds } from "@/components/ui/Tabs";
 import { destinationUrl, isAdMessage } from "@/lib/ads/ad-document";
+import { track, trackDemoMessage } from "@/lib/analytics/track";
 import { AVAILABILITY_META, FORMAT_META } from "@/lib/domain/meta";
 import type { Ad } from "@/lib/domain/types";
 
@@ -29,11 +30,17 @@ export function PreviewDetail({ ad, doc }: { ad: Ad; doc: string }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const counter = useRef(0);
 
+  // Opening a demo ad's preview counts as one view of it.
+  useEffect(() => {
+    track({ source: "demo", adId: ad.id, type: "impression" });
+  }, [ad.id]);
+
   // Show the messages the ad sends out. This is the whole contract between ad and page.
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
       if (event.source !== frame.current?.contentWindow || !isAdMessage(event.data)) return;
       const { type, key } = event.data;
+      trackDemoMessage(ad.id, type, key);
       const text =
         type === "navigate"
           ? `navigate → ${destinationUrl(ad)} (not followed on this page)`

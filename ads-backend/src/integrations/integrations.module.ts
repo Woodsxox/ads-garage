@@ -16,5 +16,7 @@ import { PlatformConnector } from './platform-connector.js';
     // Replace with per-platform connectors (Google Ads first) once API access and OAuth are in place.
     { provide: PlatformConnector, useClass: MockPlatformConnector },
   ],
+  // Analytics pulls campaign results through the same connector.
+  exports: [PlatformConnector],
 })
 export class IntegrationsModule {}

@@ -87,6 +87,32 @@ export class StripeBillingProvider extends BillingProvider {
     }
 
     const base = { id: event.id, type: event.type, occurredAt: new Date(event.created * 1000) };
+    const customerOf = (customer: string | { id: string } | null): string | null => (typeof customer === 'string' ? customer : (customer?.id ?? null));
+
+    if (event.type === 'invoice.paid') {
+      const invoice = event.data.object;
+      // A free invoice (a trial, or fully covered by credit) moves no money.
+      if (!invoice.id || invoice.amount_paid <= 0) return { ...base, kind: 'ignored' };
+      return {
+        ...base,
+        kind: 'payment',
+        invoiceId: invoice.id,
+        customerId: customerOf(invoice.customer),
+        amountCents: invoice.amount_paid,
+        currency: invoice.currency,
+      };
+    }
+    if (event.type === 'charge.refunded') {
+      const charge = event.data.object;
+      return {
+        ...base,
+        kind: 'refund',
+        chargeId: charge.id,
+        customerId: customerOf(charge.customer),
+        amountRefundedCents: charge.amount_refunded,
+        currency: charge.currency,
+      };
+    }
     if (
       event.type !== 'customer.subscription.created' &&
       event.type !== 'customer.subscription.updated' &&

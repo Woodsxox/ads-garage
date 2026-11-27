@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
+import { AuthForm } from "@/components/account/AuthForm";
 import { DesignCanvas } from "@/components/studio/DesignCanvas";
 import { ExportModal } from "@/components/studio/ExportModal";
 import { Button, ButtonLink } from "@/components/ui/Button";
@@ -10,7 +11,8 @@ import { Modal } from "@/components/ui/Modal";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Pill } from "@/components/ui/Pill";
 import { TILE_GRID } from "@/components/ui/tile";
-import { useProjects } from "@/lib/services/hooks";
+import { useMyProjects, usePlan, useSession } from "@/lib/account/data";
+import { ApiError } from "@/lib/account/session";
 import { projectsService } from "@/lib/services";
 import type { AdDesign } from "@/lib/studio/model";
 
@@ -24,14 +26,19 @@ const chip = (selected: boolean) =>
     selected ? "border-chalk bg-chalk text-bay-floor" : "border-white/20 text-chalk/80 hover:border-chalk/60"
   }`;
 
+const NO_PROJECTS: AdDesign[] = [];
+
 export function ProjectsView() {
-  const projects = useProjects();
+  const session = useSession();
+  const plan = usePlan();
+  const mine = useMyProjects();
+  const projects = mine.data ?? NO_PROJECTS;
   const [q, setQ] = useState("");
   const [sort, setSort] = useState<Sort>("recent");
   const [status, setStatus] = useState<StatusFilter>("all");
   const [exporting, setExporting] = useState<AdDesign | null>(null);
   const [deleting, setDeleting] = useState<AdDesign | null>(null);
-  const [resetting, setResetting] = useState(false);
+  const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
   const visible = useMemo(() => {
@@ -41,22 +48,54 @@ export function ProjectsView() {
       .sort((a, b) => (sort === "name" ? a.name.localeCompare(b.name) : b.updatedAt.localeCompare(a.updatedAt)));
   }, [projects, q, sort, status]);
 
-  const duplicate = (p: AdDesign) => {
-    const copy = projectsService.duplicate(p.id);
-    setNotice(copy ? `Duplicated as “${copy.name}”.` : "Could not duplicate that design.");
+  const duplicate = async (p: AdDesign) => {
+    setNotice(null);
+    try {
+      const copy = await projectsService.duplicate(p.id);
+      setNotice(`Duplicated as “${copy.name}”.`);
+    } catch (error) {
+      setNotice(
+        error instanceof ApiError && error.code === "PROJECT_LIMIT_REACHED"
+          ? `Your plan saves up to ${plan.limits.maxProjects} designs. Delete one, or see Pro for more.`
+          : error instanceof ApiError && (error.code === "FORMAT_REQUIRES_PRO" || error.code === "PLAN_REQUIRED")
+            ? "That design uses a Pro size, so copying it needs the Pro plan."
+            : "Could not duplicate that design.",
+      );
+    }
   };
 
-  const confirmDelete = () => {
+  const confirmDelete = async () => {
     if (!deleting) return;
-    projectsService.remove(deleting.id);
-    setNotice(`Deleted “${deleting.name}”.`);
-    setDeleting(null);
+    setBusy(true);
+    try {
+      await projectsService.remove(deleting.id);
+      setNotice(`Deleted “${deleting.name}”.`);
+      setDeleting(null);
+    } catch {
+      setNotice(`Could not delete “${deleting.name}”. Try again.`);
+    } finally {
+      setBusy(false);
+    }
   };
+
+  if (session.status === "signed-out") {
+    return (
+      <div className="mx-auto grid max-w-[1100px] gap-12 px-4 pb-16 pt-10 sm:px-6 lg:grid-cols-[1fr_420px]">
+        <PageHeader eyebrow="My ads" title="My ads">
+          Your saved designs live in your Ads Garage account, so you can open them on any device. Sign in to see them,
+          or create a free account.
+        </PageHeader>
+        <div className="rounded-xl bg-bay-wall p-6">
+          <AuthForm />
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="mx-auto max-w-[1800px] px-4 pb-8 pt-10 sm:px-6">
       <PageHeader
-        eyebrow={`My ads · ${projects.length} ${projects.length === 1 ? "design" : "designs"}`}
+        eyebrow={`My ads · ${projects.length} of ${plan.limits.maxProjects} designs on your plan`}
         title="My ads"
         actions={
           <ButtonLink href="/create">
@@ -64,7 +103,7 @@ export function ProjectsView() {
           </ButtonLink>
         }
       >
-        Saved designs live in this browser during the demo. Account-synced projects arrive with the backend.
+        Your saved designs, synced to your account. Open one to keep editing, copy it as a starting point, or export it.
       </PageHeader>
 
       <div className="flex flex-col gap-3 border-y border-white/10 py-4 lg:flex-row lg:items-center lg:justify-between">
@@ -98,10 +137,17 @@ export function ProjectsView() {
       </div>
 
       <p className="mt-4 font-mono text-[11px] uppercase tracking-[0.04em] text-chalk/60" role="status" aria-live="polite">
-        {notice ?? `${visible.length} of ${projects.length} design${projects.length === 1 ? "" : "s"}`}
+        {mine.loading ? "Loading your designs…" : (notice ?? `${visible.length} of ${projects.length} design${projects.length === 1 ? "" : "s"}`)}
       </p>
 
-      {visible.length === 0 ? (
+      {mine.error ? (
+        <p className="mt-6 font-body text-sm text-flag" role="alert">
+          {mine.error.message}{" "}
+          <button type="button" onClick={mine.reload} className="underline underline-offset-2">
+            Try again
+          </button>
+        </p>
+      ) : mine.loading ? null : visible.length === 0 ? (
         <div className="mt-6 rounded-xl border border-dashed border-white/20 p-12 text-center">
           <p className="font-display text-xl tracking-[0.04em]">{projects.length === 0 ? "No designs yet" : "No matches"}</p>
           <p className="mt-2 font-body text-sm text-chalk/65">
@@ -109,11 +155,7 @@ export function ProjectsView() {
           </p>
           <div className="mt-4 flex justify-center gap-3">
             <ButtonLink href="/create">Start a new ad</ButtonLink>
-            {projects.length === 0 ? (
-              <Button variant="ghost" onClick={() => projectsService.reset()}>
-                Restore demo projects
-              </Button>
-            ) : null}
+
           </div>
         </div>
       ) : (
@@ -146,7 +188,7 @@ export function ProjectsView() {
                     <Button size="sm" variant="ghost" onClick={() => setExporting(p)} aria-label={`Export ${p.name}`}>
                       <Icon name="download" size={12} /> Export
                     </Button>
-                    <Button size="sm" variant="ghost" onClick={() => duplicate(p)} aria-label={`Duplicate ${p.name}`}>
+                    <Button size="sm" variant="ghost" onClick={() => void duplicate(p)} aria-label={`Duplicate ${p.name}`}>
                       <Icon name="copy" size={12} />
                     </Button>
                     <Button size="sm" variant="danger" onClick={() => setDeleting(p)} aria-label={`Delete ${p.name}`}>
@@ -160,48 +202,22 @@ export function ProjectsView() {
         </ul>
       )}
 
-      <div className="mt-10 border-t border-white/10 pt-4">
-        <button type="button" onClick={() => setResetting(true)} className="font-mono text-[11px] uppercase tracking-[0.04em] text-chalk/50 underline underline-offset-4 hover:text-hazard">
-          Reset demo projects
-        </button>
-      </div>
-
       {exporting ? <ExportModal design={exporting} open onClose={() => setExporting(null)} /> : null}
 
       <Modal open={deleting !== null} onClose={() => setDeleting(null)} title="Delete this design?" size="sm">
         <p className="font-body text-sm leading-6 text-chalk/75">
-          “{deleting?.name}” will be removed from this browser. This cannot be undone.
+          “{deleting?.name}” will be removed from your account. This cannot be undone.
         </p>
         <div className="mt-5 flex justify-end gap-2">
           <Button variant="ghost" onClick={() => setDeleting(null)}>
             Cancel
           </Button>
-          <Button variant="danger" onClick={confirmDelete}>
-            Delete
+          <Button variant="danger" onClick={() => void confirmDelete()} disabled={busy}>
+            {busy ? "Deleting…" : "Delete"}
           </Button>
         </div>
       </Modal>
 
-      <Modal open={resetting} onClose={() => setResetting(false)} title="Reset demo projects?" size="sm">
-        <p className="font-body text-sm leading-6 text-chalk/75">
-          This replaces everything on this page with the original demo designs. Your own designs will be removed.
-        </p>
-        <div className="mt-5 flex justify-end gap-2">
-          <Button variant="ghost" onClick={() => setResetting(false)}>
-            Cancel
-          </Button>
-          <Button
-            variant="danger"
-            onClick={() => {
-              projectsService.reset();
-              setResetting(false);
-              setNotice("Demo projects restored.");
-            }}
-          >
-            Reset
-          </Button>
-        </div>
-      </Modal>
     </div>
   );
 }

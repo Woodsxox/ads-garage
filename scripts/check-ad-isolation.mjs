@@ -7,7 +7,8 @@ import path from "node:path";
  *
  * 1. Only the listed files may import the live-ad components.
  * 2. Demo, sandbox, studio and legacy showroom/creator code must not even mention adsbygoogle.
- * 3. The ad script is loaded by exactly one component, which the root layout mounts exactly once.
+ * 3. The ad script is loaded by exactly one component, which the site chrome (mounted once by the
+ *    root layout) renders exactly once.
  */
 
 const ROOT = process.cwd();
@@ -17,7 +18,7 @@ const rel = (file) => path.relative(ROOT, file).split(path.sep).join("/");
 const ALLOWED_IMPORTERS = {
   RealAd: ["components/editorial/EditorialArticle.tsx", "components/ads/SponsoredSlot.tsx"],
   SponsoredSlot: ["app/page.tsx", "app/gallery/page.tsx"],
-  AdSenseLoader: ["app/layout.tsx"],
+  AdSenseLoader: ["components/chrome/SiteChrome.tsx"],
 };
 
 /** Paths (files or directories) where the string "adsbygoogle" must never appear. */
@@ -104,9 +105,12 @@ async function main() {
   if (hits.length !== 1 || hits[0] !== LOADER) {
     failures.push(`Expected the ad script URL only in ${LOADER}; found in: ${hits.join(", ") || "nowhere"}`);
   }
+  const chrome = await readFile(path.join(ROOT, "components", "chrome", "SiteChrome.tsx"), "utf8");
+  const mounts = chrome.match(/<AdSenseLoader\s*\/>/g) ?? [];
+  if (mounts.length !== 1) failures.push(`Expected <AdSenseLoader /> once in components/chrome/SiteChrome.tsx, found ${mounts.length}`);
   const layout = await readFile(path.join(ROOT, "app", "layout.tsx"), "utf8");
-  const mounts = layout.match(/<AdSenseLoader\s*\/>/g) ?? [];
-  if (mounts.length !== 1) failures.push(`Expected <AdSenseLoader /> once in app/layout.tsx, found ${mounts.length}`);
+  const chromes = layout.match(/<SiteChrome[\s>]/g) ?? [];
+  if (chromes.length !== 1) failures.push(`Expected <SiteChrome> once in app/layout.tsx, found ${chromes.length}`);
 
   if (failures.length > 0) {
     for (const failure of failures) console.error(`FORBIDDEN: ${failure}`);

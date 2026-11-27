@@ -1,6 +1,8 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import { AuthModal } from "@/components/account/AuthForm";
 import { useTransitionRouter } from "@/components/chrome/PageTransition";
 import { DesignCanvas } from "@/components/studio/DesignCanvas";
 import { ExportModal } from "@/components/studio/ExportModal";
@@ -11,7 +13,8 @@ import { useDesignHistory } from "@/components/studio/use-design-history";
 import { Button } from "@/components/ui/Button";
 import { Icon, type IconName } from "@/components/ui/Icon";
 import type { PlatformId } from "@/lib/domain/types";
-import { useDemoPlan } from "@/lib/services/hooks";
+import { planAtLeast, usePlan } from "@/lib/account/data";
+import { ApiError } from "@/lib/account/session";
 import { projectsService } from "@/lib/services";
 import {
   type AdDesign,
@@ -34,6 +37,16 @@ const ADD: { type: ElementType; label: string; icon: IconName }[] = [
 const TYPE_ICON: Record<ElementType, IconName> = { text: "type", image: "image", button: "pointer", shape: "square" };
 const ZOOMS = [0.5, 1, 2] as const;
 
+/** What went wrong with a save, in words, plus whether upgrading would fix it. */
+function saveProblem(error: unknown): { text: string; upgrade: boolean } {
+  if (!(error instanceof ApiError)) return { text: "Couldn't save. Try again.", upgrade: false };
+  if (error.code === "FORMAT_REQUIRES_PRO" || error.code === "PLAN_REQUIRED") return { text: "This size needs the Pro plan.", upgrade: true };
+  if (error.code === "PROJECT_LIMIT_REACHED") return { text: "You've reached your plan's limit of saved designs.", upgrade: true };
+  if (error.code === "SIGNED_OUT") return { text: "Sign in to save.", upgrade: false };
+  if (error.status === 422 || error.status === 400) return { text: `The design couldn't be saved: ${error.message}`, upgrade: false };
+  return { text: error.message, upgrade: false };
+}
+
 function useContainerWidth() {
   const ref = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
@@ -49,21 +62,25 @@ function useContainerWidth() {
 
 export function Studio({ initial, persisted }: { initial: AdDesign; persisted: boolean }) {
   const router = useTransitionRouter();
-  const [plan] = useDemoPlan();
+  const { planId, signedIn } = usePlan();
   const history = useDesignHistory(initial);
-  const { design, change, commit, undo, redo, markSaved, canUndo, canRedo, dirty } = history;
+  const { design, change, commit, undo, redo, markSaved, setId, version, canUndo, canRedo, dirty } = history;
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [zoom, setZoom] = useState<"fit" | number>("fit");
   const [grid, setGrid] = useState(false);
   const [modal, setModal] = useState<null | "preview" | "export" | "prepare">(null);
   const [saveLabel, setSaveLabel] = useState<string | null>(null);
-  const [saveWarning, setSaveWarning] = useState(false);
+  const [problem, setProblem] = useState<{ text: string; upgrade: boolean } | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [authOpen, setAuthOpen] = useState(false);
+  /** Set when the visitor pressed Save while signed out; the save runs once they're signed in. */
+  const [saveAfterSignIn, setSaveAfterSignIn] = useState(false);
   const [canvasRef, canvasWidth] = useContainerWidth();
   const lastEdit = useRef({ key: "", at: 0 });
 
   const selected = design.elements.find((e) => e.id === selectedId) ?? null;
-  const pro = plan === "pro";
+  const pro = planAtLeast(planId, "pro");
 
   const fit = canvasWidth > 0 ? Math.min(3, (canvasWidth - 32) / design.width, 560 / design.height) : 1;
   const scale = zoom === "fit" ? Math.max(0.05, fit) : zoom;
@@ -134,18 +151,45 @@ export function Studio({ initial, persisted }: { initial: AdDesign; persisted: b
     });
   };
 
-  const save = () => {
-    const durable = projectsService.save(design);
-    markSaved();
-    setSaveWarning(!durable);
-    setSaveLabel(`Saved ${new Date().toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}`);
-    window.history.replaceState(null, "", `/create?project=${design.id}`);
-    return durable;
+  /** Saves to the account. Resolves to the saved design, or null when it could not be saved. */
+  const save = async (): Promise<AdDesign | null> => {
+    if (!signedIn) {
+      setSaveAfterSignIn(true);
+      setAuthOpen(true);
+      return null;
+    }
+    if (saving) return null;
+    const startedAt = version;
+    setSaving(true);
+    setProblem(null);
+    try {
+      const saved = await projectsService.save(design);
+      if (saved.id !== design.id) setId(saved.id);
+      markSaved(startedAt);
+      setSaveLabel(`Saved ${new Date().toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}`);
+      window.history.replaceState(null, "", `/create?project=${saved.id}`);
+      return saved;
+    } catch (error) {
+      setProblem(saveProblem(error));
+      return null;
+    } finally {
+      setSaving(false);
+    }
   };
 
-  const openWorkflow = (platformId: PlatformId) => {
-    save();
-    router.push(`/integrations?design=${design.id}&platform=${platformId}#publish`);
+  useEffect(() => {
+    if (!saveAfterSignIn || !signedIn) return;
+    // The visitor just signed in from the save prompt: finish the save they asked for.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setSaveAfterSignIn(false);
+    void save();
+    // `save` is recreated every render; the two flags are what decide when this runs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [saveAfterSignIn, signedIn]);
+
+  const openWorkflow = async (platformId: PlatformId) => {
+    const saved = await save();
+    if (saved) router.push(`/integrations?design=${saved.id}&platform=${platformId}#publish`);
   };
 
   // Keyboard: handler is kept in a ref so the window listener is attached once.
@@ -157,7 +201,7 @@ export function Studio({ initial, persisted }: { initial: AdDesign; persisted: b
       const mod = event.metaKey || event.ctrlKey;
       if (mod && event.key.toLowerCase() === "s") {
         event.preventDefault();
-        save();
+        void save();
         return;
       }
       if (typing) return;
@@ -195,7 +239,11 @@ export function Studio({ initial, persisted }: { initial: AdDesign; persisted: b
     return () => window.removeEventListener("beforeunload", warn);
   }, [dirty]);
 
-  const status = dirty ? "Unsaved changes" : (saveLabel ?? (persisted ? "Saved" : "Not saved yet"));
+  const status = saving
+    ? "Saving…"
+    : dirty
+      ? "Unsaved changes"
+      : (saveLabel ?? (persisted ? "Saved to your account" : signedIn ? "Not saved yet" : "Not saved yet · sign in to save"));
   const layers = [...design.elements].reverse();
 
   return (
@@ -262,8 +310,8 @@ export function Studio({ initial, persisted }: { initial: AdDesign; persisted: b
           <Button variant="secondary" size="sm" onClick={() => setModal("prepare")}>
             <Icon name="external" size={13} /> Prepare for platform
           </Button>
-          <Button size="sm" onClick={save}>
-            <Icon name="save" size={13} /> Save
+          <Button size="sm" onClick={() => void save()} disabled={saving}>
+            <Icon name="save" size={13} /> {saving ? "Saving…" : "Save"}
           </Button>
         </div>
       </div>
@@ -273,9 +321,14 @@ export function Studio({ initial, persisted }: { initial: AdDesign; persisted: b
         aria-live="polite"
       >
         {status}
-        {saveWarning ? (
-          <span className="ml-2 text-flag">
-            · browser storage is full or unavailable: this save lives in memory only. Export your design to keep it.
+        {problem ? (
+          <span className="ml-2 normal-case tracking-normal text-flag" role="alert">
+            · {problem.text}{" "}
+            {problem.upgrade ? (
+              <Link href="/plans" className="underline underline-offset-2 hover:text-hazard">
+                See plans
+              </Link>
+            ) : null}
           </span>
         ) : null}
       </p>
@@ -394,6 +447,15 @@ export function Studio({ initial, persisted }: { initial: AdDesign; persisted: b
         </aside>
       </div>
 
+      <AuthModal
+        open={authOpen}
+        intro="Sign in or create a free account to save this design. You'll stay on this page."
+        onClose={() => {
+          setAuthOpen(false);
+          setSaveAfterSignIn(false);
+        }}
+        onDone={() => setAuthOpen(false)}
+      />
       <PreviewModal design={design} open={modal === "preview"} onClose={() => setModal(null)} />
       <ExportModal design={design} open={modal === "export"} onClose={() => setModal(null)} />
       <PrepareModal

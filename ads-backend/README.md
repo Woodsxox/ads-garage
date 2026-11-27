@@ -37,6 +37,8 @@ npm run start:dev
 | `npm run lint` / `npm run typecheck` | Oxlint / TypeScript |
 | `npm run migration:generate -- src/database/migrations/Name` | Generate a Postgres migration from the entities |
 | `npm run migration:run` / `migration:revert` / `migration:show` | Apply, undo, list migrations |
+| `npm run admin:grant -- you@example.com` | Give an existing account the admin role (`--revoke` takes it away) |
+| `npm run seed:sample` | Fill a local database with 90 days of labelled sample data for the admin dashboard (`-- --clear` removes it). Refused in production |
 
 ## What is in it
 
@@ -50,6 +52,8 @@ npm run start:dev
 | **learning** | `GET /learning/lessons`, `PUT .../progress`, `POST .../submit`, `GET /learning/badges` | Exercises are graded on the server; passing earns badges |
 | **ai** | `GET /ai/models`, `GET /ai/usage`, `POST /ai/copy` | Plan-gated models and monthly credit metering. **The provider is a mock** |
 | **integrations** | `GET /integrations/platforms`, `accounts`, `campaigns`, connect/submit | Pro plan. **The connector is a simulation** |
+| **analytics** | `POST /analytics/events` (public) | First-party ad events: views, clicks, video quartiles, game steps. Up to 50 per request, 60 requests a minute per IP |
+| **admin** | `GET /admin/overview`, `series`, `users`, `campaigns`, `website-ads`, `ad-events`, `revenue`, `partners`, `partners/summary`, `system`; `POST /admin/campaigns/sync`, `website-ads/sync`; `PATCH /admin/partners/:id` | Admin role only. Feeds the dashboard at `/admin` in the web app |
 | **health** | `GET /health` | Liveness plus a database round trip |
 
 Every route requires a bearer token unless it is marked `@Public()`. Errors all share one shape: `{ statusCode, error, message, code?, details?, requestId, path, timestamp }`. Branch on `code` (for example `PLAN_REQUIRED`, `PROJECT_LIMIT_REACHED`, `AI_QUOTA_EXCEEDED`), not on message text.
@@ -69,11 +73,22 @@ stripe listen --forward-to localhost:4000/api/v1/billing/webhook   # prints the 
 # set STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET, STRIPE_PRICE_PRO in .env
 ```
 
+Send these events to the webhook: `customer.subscription.created`, `customer.subscription.updated` and `customer.subscription.deleted` (plans), plus `invoice.paid` and `charge.refunded` (the revenue ledger).
+
 **Projects.** The API stores and returns exactly the `AdDesign` shape the editor uses. Every design passes `validateDesign` (`src/projects/design.validator.ts`) before it is stored: hex-only colors, `http(s)`-only button links, an allow-listed image data URL under a size cap, unique element ids, a canvas that matches its named format, and unknown keys stripped. Plans cap the number of saved designs and gate the Pro-only formats on the server. Someone else's project returns `404`, never `403`.
 
 **Learning.** Answer keys live in `src/learning/lesson-catalog.ts` and are never sent to the client. A test compares that file with the web app's `lib/demo/lessons.ts` and fails if they drift.
 
 **AI.** Credits are reserved in a transaction **before** the provider is called and refunded if it fails, so parallel requests cannot overspend and a provider error never costs the user. A test fires 60 parallel requests at a 50-credit allowance and expects exactly 50 to succeed. Swap `MockAiProvider` for a real one in `ai.module.ts`; nothing else changes.
+
+**Admin and analytics.** The admin dashboard reads only from `/admin/*`, which needs an access token with the `admin` role. That role is granted on the server with `npm run admin:grant`, never by email at sign-up, because emails are not verified. Sign out and in again after granting it. Analytics lives in four tables:
+
+- `ad_events`: first-party events, append-only.
+- `platform_metrics_daily`: each campaign's daily results from its platform.
+- `website_ad_earnings_daily`: AdSense earnings per ad unit.
+- `revenue_entries`: a ledger of money received, one row per payment or refund, keyed by the provider's id so nothing counts twice.
+
+Days are stored as `YYYY-MM-DD` (UTC) so grouping is the same SQL on SQLite and Postgres. Platform results and website earnings come in through the sync endpoints (`POST /admin/campaigns/sync`, `POST /admin/website-ads/sync`). Until real connectors exist they come from simulations, flagged `simulated` and labelled on the dashboard. `ANALYTICS_SIMULATE=false` (the production default) turns simulation off. The `partners` table holds the 230 companies from the Partner Map research, seeded on startup without ever overwriting the onboarding status an admin has set.
 
 **Integrations.** `PlatformConnector` is the seam to real ad platforms. `MockPlatformConnector` simulates every platform, marks everything `simulated: true`, and never publishes anything. The platform creative specs in `src/integrations/platforms.ts` are **unverified placeholders**, as in the web app.
 
@@ -115,10 +130,10 @@ Be aware of these before launch:
 - **A real AI provider**, and image/video generation. The metering and gating are real; the model output is not.
 - **Real ad-platform connectors** (OAuth, tokens, per-platform APIs). Everything under integrations is simulated.
 - **Object storage for images.** Designs embed images as data URLs, capped at about 2 MB each.
-- **Admin tools** (the `Roles` guard exists; no admin routes do).
+- **Real AdSense and platform metric imports.** The admin dashboard and its sync endpoints work, but the numbers are simulated until the AdSense Management API and each platform's reporting API are connected. Syncs run on demand; nothing schedules them yet.
 - **Scheduled jobs**, for example `AuthService.purgeExpired()` for old refresh tokens.
 - **Optimistic concurrency on design saves.** Two tabs saving the same design: the last write wins.
-- **The PostgreSQL path and the Docker files are untested.** Everything was run against SQLite. The Postgres-specific code is the connection options, the user-row lock in AI reservation, and the migration flow.
+- **The PostgreSQL path and the Docker files are untested against a live database.** Everything was run against SQLite. TypeORM's Postgres schema metadata now builds cleanly (foreign keys are `uuid` to `uuid`), but no migration exists yet. The Postgres-specific code is the connection options, the user-row lock in AI reservation, and the migration flow.
 
 ## Adding a module
 

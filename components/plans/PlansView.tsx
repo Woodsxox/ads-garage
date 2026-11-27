@@ -10,7 +10,8 @@ import { FeatureStatusTag } from "@/components/ui/StateBadge";
 import { PLANS } from "@/lib/demo/plans";
 import { PLATFORMS } from "@/lib/demo/platforms";
 import type { Plan } from "@/lib/domain/types";
-import { useDemoPlan } from "@/lib/services/hooks";
+import { planAtLeast, usePlan, type PlanId } from "@/lib/account/data";
+import { api, ApiError } from "@/lib/account/session";
 import { STORAGE_KEYS } from "@/lib/storage";
 import { useStored } from "@/lib/use-stored";
 
@@ -20,11 +21,35 @@ const LEGEND = [
   { status: "planned", text: "Not built yet." },
 ] as const;
 
-function PlanCard({ plan }: { plan: Plan }) {
-  const [demoPlan, setDemoPlan] = useDemoPlan();
+/** Starts checkout for a paid plan and explains plainly when payments aren't available yet. */
+function useUpgrade() {
+  const [state, setState] = useState<{ busy: PlanId | null; message: string | null }>({ busy: null, message: null });
+  const upgrade = async (plan: Exclude<PlanId, "starter">) => {
+    setState({ busy: plan, message: null });
+    try {
+      const { url } = await api<{ url: string }>("/billing/checkout", { method: "POST", body: { plan } });
+      window.location.assign(url);
+    } catch (error) {
+      const message =
+        error instanceof ApiError && error.code === "BILLING_NOT_CONFIGURED"
+          ? "Online payments aren't switched on yet. For testing, an admin can set your plan from the admin dashboard."
+          : error instanceof ApiError && error.code === "ALREADY_SUBSCRIBED"
+            ? "You already have a paid plan."
+            : error instanceof ApiError && error.status === 501
+              ? "This plan can't be bought online yet."
+              : error instanceof ApiError
+                ? error.message
+                : "Couldn't start checkout. Try again.";
+      setState({ busy: null, message });
+    }
+  };
+  return { ...state, upgrade };
+}
+
+function PlanCard({ plan, current, signedIn, upgrade }: { plan: Plan; current: PlanId; signedIn: boolean; upgrade: ReturnType<typeof useUpgrade> }) {
   const [joined, setJoined] = useStored<boolean>(STORAGE_KEYS.waitlist, false);
   const [waitlistOpen, setWaitlistOpen] = useState(false);
-  const active = (plan.id === "starter" && demoPlan === "starter") || (plan.id === "pro" && demoPlan === "pro");
+  const active = signedIn && plan.id === current;
 
   return (
     <article className="flex flex-col bg-bay-floor" aria-labelledby={`plan-${plan.id}`}>
@@ -37,9 +62,10 @@ function PlanCard({ plan }: { plan: Plan }) {
             <Pill dot="bad" className="shrink-0">
               Coming soon
             </Pill>
-          ) : active ? (
+          ) : null}
+          {active ? (
             <Pill dot="good" className="shrink-0">
-              Demo plan
+              Your plan
             </Pill>
           ) : null}
         </div>
@@ -77,40 +103,40 @@ function PlanCard({ plan }: { plan: Plan }) {
 
       <div className="flex flex-wrap gap-2 p-7">
         {plan.id === "starter" ? (
-          <>
-            <ButtonLink href="/create">Start creating</ButtonLink>
-            {demoPlan !== "starter" ? (
-              <Button variant="ghost" onClick={() => setDemoPlan("starter")}>
-                Use Starter in demo
-              </Button>
-            ) : null}
-          </>
+          <ButtonLink href={signedIn ? "/create" : "/account"}>{signedIn ? "Start creating" : "Create a free account"}</ButtonLink>
         ) : null}
-        {plan.id === "pro" ? (
-          <>
-            {demoPlan === "pro" ? (
-              <>
-                <Button variant="ghost" onClick={() => setDemoPlan("starter")}>
-                  Back to Starter demo
-                </Button>
-                <ButtonLink href="/integrations" variant="secondary">
-                  See the integrations preview
-                </ButtonLink>
-              </>
-            ) : (
-              <Button onClick={() => setDemoPlan("pro")}>Try Pro in the demo</Button>
-            )}
-          </>
+        {plan.id !== "starter" && !plan.comingSoon ? (
+          active ? (
+            <ButtonLink href="/integrations" variant="secondary">
+              Publish to a platform
+            </ButtonLink>
+          ) : planAtLeast(current, plan.id) && signedIn ? (
+            <Button variant="ghost" disabled aria-disabled="true">
+              Included in your plan
+            </Button>
+          ) : signedIn ? (
+            <Button onClick={() => void upgrade.upgrade(plan.id as Exclude<PlanId, "starter">)} disabled={upgrade.busy !== null}>
+              {upgrade.busy === plan.id ? "Opening checkout…" : `Upgrade to ${plan.name}`}
+            </Button>
+          ) : (
+            <ButtonLink href="/account">Sign in to upgrade</ButtonLink>
+          )
         ) : null}
         {plan.comingSoon ? (
-          <>
-            <Button disabled aria-disabled="true">
-              Coming soon
-            </Button>
-            <Button variant="ghost" onClick={() => setWaitlistOpen(true)}>
-              {joined ? "On the demo waitlist" : "Join waitlist (demo)"}
-            </Button>
-          </>
+          active ? (
+            <ButtonLink href="/integrations" variant="secondary">
+              Publish to a platform
+            </ButtonLink>
+          ) : (
+            <>
+              <Button disabled aria-disabled="true">
+                Coming soon
+              </Button>
+              <Button variant="ghost" onClick={() => setWaitlistOpen(true)}>
+                {joined ? "On the demo waitlist" : "Join waitlist (demo)"}
+              </Button>
+            </>
+          )
         ) : null}
       </div>
 
@@ -138,7 +164,8 @@ function PlanCard({ plan }: { plan: Plan }) {
 }
 
 export function PlansView() {
-  const [demoPlan] = useDemoPlan();
+  const { planId, signedIn, loading } = usePlan();
+  const upgrade = useUpgrade();
   return (
     <div className="mx-auto max-w-[1800px] px-4 pb-8 pt-10 sm:px-6">
       <PageHeader eyebrow="Plans · Starter, Pro, Ultra" title="Plans">
@@ -158,8 +185,14 @@ export function PlansView() {
       <div className="mt-px flex items-start gap-3 bg-bay-floor p-5" role="note">
         <Icon name="info" size={16} className="mt-0.5 shrink-0 text-hazard" />
         <p className="font-body text-xs leading-5 text-chalk/60">
-          Nothing here takes payment. The demo switch only unlocks interface features so you can review them. Current demo plan:{" "}
-          <strong className="text-chalk">{demoPlan === "pro" ? "Pro" : "Starter"}</strong>.
+          {signedIn ? (
+            <>
+              Your plan: <strong className="text-chalk">{loading ? "…" : planId === "pro" ? "Pro" : planId === "ultra" ? "Ultra" : "Starter"}</strong>.
+              Limits are enforced by the server, so what you see here is what your account can do.
+            </>
+          ) : (
+            <>Starter is free with an account. Sign in to see your plan and upgrade.</>
+          )}
         </p>
       </div>
 
@@ -172,9 +205,16 @@ export function PlansView() {
         </p>
       </div>
 
+      {upgrade.message ? (
+        <div className="mt-px flex items-start gap-3 border border-hazard/40 bg-hazard/5 p-5" role="alert">
+          <Icon name="alert" size={16} className="mt-0.5 shrink-0 text-hazard" />
+          <p className="font-body text-sm leading-6 text-chalk/80">{upgrade.message}</p>
+        </div>
+      ) : null}
+
       <div className="mt-16 grid items-stretch hairlines lg:grid-cols-3">
         {PLANS.map((plan) => (
-          <PlanCard key={plan.id} plan={plan} />
+          <PlanCard key={plan.id} plan={plan} current={planId} signedIn={signedIn} upgrade={upgrade} />
         ))}
       </div>
     </div>

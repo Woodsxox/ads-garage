@@ -1,4 +1,4 @@
-import { ForbiddenException, Injectable } from '@nestjs/common';
+import { ConflictException, ForbiddenException, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { PLAN_CATALOG, type PlanId, type PlanLimits, planAtLeast } from './plan-catalog.js';
@@ -27,6 +27,10 @@ export class EntitlementsService {
 
   findBySubscriptionId(providerSubscriptionId: string): Promise<Subscription | null> {
     return this.subscriptions.findOneBy({ providerSubscriptionId });
+  }
+
+  findByCustomerId(providerCustomerId: string): Promise<Subscription | null> {
+    return this.subscriptions.findOneBy({ providerCustomerId });
   }
 
   /** The plan the user is entitled to right now. No subscription, or a lapsed one, means Starter. */
@@ -76,5 +80,35 @@ export class EntitlementsService {
       await this.subscriptions.save(this.subscriptions.create({ userId: update.userId, ...values }));
     }
     return true;
+  }
+
+  /**
+   * Sets a plan without payment, from the admin dashboard: for testing, support and partner accounts.
+   * Refused over a live paid subscription, which only the payment provider may change. A manual
+   * plan has no provider subscription id, which is how the dashboard tells it apart.
+   */
+  async setManualPlan(userId: string, planId: PlanId, now = new Date()): Promise<void> {
+    const existing = await this.getSubscription(userId);
+    if (existing?.providerSubscriptionId && ENTITLED_STATUSES.includes(existing.status)) {
+      throw new ConflictException({
+        message: 'This account pays for its plan through the billing provider. Change it there.',
+        code: 'PAID_SUBSCRIPTION',
+      });
+    }
+    if (planId === 'starter') {
+      if (existing) await this.subscriptions.update({ id: existing.id }, { status: 'canceled', providerSubscriptionId: null, lastEventAt: now });
+      return;
+    }
+    await this.applySubscription({
+      userId,
+      planId,
+      status: 'active',
+      // Kept, so a later checkout reuses the same customer at the payment provider.
+      customerId: existing?.providerCustomerId ?? null,
+      subscriptionId: null,
+      currentPeriodEnd: null,
+      cancelAtPeriodEnd: false,
+      occurredAt: now,
+    });
   }
 }

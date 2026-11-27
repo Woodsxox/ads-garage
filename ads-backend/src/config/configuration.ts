@@ -27,6 +27,15 @@ export interface AppConfig {
     priceByPlan: { pro: string | undefined; ultra: string | undefined };
   };
   ai: { provider: 'mock' };
+  analytics: {
+    /**
+     * Allow simulated platform results and website earnings. Every simulated row is flagged and
+     * labelled on the dashboard. Defaults to on outside production and off in production.
+     */
+    simulate: boolean;
+    /** AdSense publisher account (`pub-…`). Shown on the dashboard; the earnings import needs OAuth too. */
+    adsenseAccountId: string | undefined;
+  };
 }
 
 export const API_PREFIX = 'api/v1';
@@ -137,11 +146,18 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       priceByPlan: { pro: str(env, 'STRIPE_PRICE_PRO'), ultra: str(env, 'STRIPE_PRICE_ULTRA') },
     },
     ai: { provider: 'mock' },
+    analytics: {
+      simulate: bool(env, 'ANALYTICS_SIMULATE', !production, errors),
+      adsenseAccountId: str(env, 'ADSENSE_ACCOUNT_ID'),
+    },
   };
 
   if (config.stripe.secretKey && !config.stripe.webhookSecret) {
     errors.push('STRIPE_WEBHOOK_SECRET is required when STRIPE_SECRET_KEY is set');
   }
+
+  const adsense = config.analytics.adsenseAccountId;
+  if (adsense && !/^pub-\d{16}$/.test(adsense)) errors.push(`ADSENSE_ACCOUNT_ID must look like pub- followed by 16 digits (got "${adsense}")`);
 
   if (errors.length > 0) {
     throw new Error(`Invalid configuration:\n - ${errors.join('\n - ')}`);

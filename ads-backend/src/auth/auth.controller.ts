@@ -8,6 +8,12 @@ import { LoginDto, RefreshDto, RegisterDto } from './dto/auth.dto.js';
 /** Credential endpoints get a much tighter rate limit than the rest of the API. */
 const STRICT = { default: { limit: 10, ttl: 60_000 } };
 
+/**
+ * Refresh runs on every page load of a signed-in visitor, so it needs more room than login. A
+ * refresh token carries 256 random bits, so this limit only guards against floods, not guessing.
+ */
+const REFRESH = { default: { limit: 60, ttl: 60_000 } };
+
 @ApiTags('auth')
 @Controller('auth')
 export class AuthController {
@@ -30,7 +36,7 @@ export class AuthController {
 
   /** Exchanges a refresh token for a new pair. The old refresh token stops working. */
   @Public()
-  @Throttle(STRICT)
+  @Throttle(REFRESH)
   @HttpCode(HttpStatus.OK)
   @Post('refresh')
   refresh(@Body() dto: RefreshDto): Promise<TokenResponse> {

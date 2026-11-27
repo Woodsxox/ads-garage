@@ -25,7 +25,9 @@
     "migration:generate": "npm run build && typeorm migration:generate -d dist/database/data-source.js",
     "migration:run": "npm run build && typeorm migration:run -d dist/database/data-source.js",
     "migration:revert": "npm run build && typeorm migration:revert -d dist/database/data-source.js",
-    "migration:show": "npm run build && typeorm migration:show -d dist/database/data-source.js"
+    "migration:show": "npm run build && typeorm migration:show -d dist/database/data-source.js",
+    "admin:grant": "nest build && node dist/scripts/grant-admin.js",
+    "seed:sample": "nest build && node dist/scripts/seed-sample.js"
   },
   "dependencies": {
     "@nestjs/common": "^12.1.2",

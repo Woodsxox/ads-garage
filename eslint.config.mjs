@@ -28,7 +28,7 @@ const eslintConfig = defineConfig([
       "components/ads/SponsoredSlot.tsx",
       "app/page.tsx",
       "app/gallery/page.tsx",
-      "app/layout.tsx",
+      "components/chrome/SiteChrome.tsx",
     ],
     rules: { "no-restricted-imports": "off" },
   },

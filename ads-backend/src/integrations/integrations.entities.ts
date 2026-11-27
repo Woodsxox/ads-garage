@@ -11,7 +11,7 @@ export class ConnectedAccount {
   id: string;
 
   @Index()
-  @Column({ type: 'varchar', length: 36 })
+  @Column({ type: 'varchar' }) // No length: on Postgres a foreign key takes the referenced uuid type, which has none.
   userId: string;
 
   @ManyToOne(() => User, { onDelete: 'CASCADE', nullable: false })
@@ -41,7 +41,7 @@ export class Campaign {
   id: string;
 
   @Index()
-  @Column({ type: 'varchar', length: 36 })
+  @Column({ type: 'varchar' }) // No length: on Postgres a foreign key takes the referenced uuid type, which has none.
   userId: string;
 
   @ManyToOne(() => User, { onDelete: 'CASCADE', nullable: false })
@@ -49,7 +49,7 @@ export class Campaign {
   user?: User;
 
   /** Kept if the design is deleted, so the campaign history stays readable. */
-  @Column({ type: 'varchar', length: 36, nullable: true })
+  @Column({ type: 'varchar', nullable: true }) // No length: on Postgres a foreign key takes the referenced uuid type, which has none.
   projectId: string | null;
 
   @ManyToOne(() => Project, { onDelete: 'SET NULL', nullable: true })

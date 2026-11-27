@@ -3,8 +3,10 @@ import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import type { AuthUser } from '../../common/auth-user.js';
+import { RevenueService } from '../../analytics/revenue.service.js';
 import type { AppConfig } from '../../config/configuration.js';
 import { EntitlementsService } from '../entitlements.service.js';
+import { PLAN_CATALOG } from '../plan-catalog.js';
 import { BillingEventRecord } from './billing-event.entity.js';
 import { BillingProvider, InvalidWebhookSignatureError, type PaidPlanId } from './billing.provider.js';
 
@@ -17,6 +19,7 @@ export class BillingService {
   constructor(
     private readonly provider: BillingProvider,
     private readonly entitlements: EntitlementsService,
+    private readonly revenue: RevenueService,
     private readonly config: ConfigService<AppConfig, true>,
     @InjectRepository(BillingEventRecord) private readonly events: Repository<BillingEventRecord>,
   ) {}
@@ -93,6 +96,32 @@ export class BillingService {
         });
         outcome = applied ? 'applied' : 'stale';
       }
+    } else if (event.kind === 'payment' || event.kind === 'refund') {
+      const subscription = event.customerId ? await this.entitlements.findByCustomerId(event.customerId) : null;
+      const plan = subscription ? `${PLAN_CATALOG[subscription.planId].name} ` : '';
+      await this.revenue.record(
+        event.kind === 'payment'
+          ? {
+              occurredAt: event.occurredAt,
+              stream: 'subscription',
+              amountCents: event.amountCents,
+              currency: event.currency,
+              userId: subscription?.userId ?? null,
+              reference: `stripe:invoice:${event.invoiceId}`,
+              description: `${plan}subscription payment`,
+            }
+          : {
+              occurredAt: event.occurredAt,
+              stream: 'subscription',
+              amountCents: -event.amountRefundedCents,
+              currency: event.currency,
+              userId: subscription?.userId ?? null,
+              // One row per charge, updated to the running total as partial refunds arrive.
+              reference: `stripe:refund:${event.chargeId}`,
+              description: `${plan}refund`,
+            },
+      );
+      outcome = 'applied';
     }
 
     try {

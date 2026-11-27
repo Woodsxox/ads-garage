@@ -2,12 +2,19 @@
 
 import { useEffect, useRef } from "react";
 import { usePathname } from "next/navigation";
-import { adsenseClient, adsenseConfigured, isLiveAdRoute } from "@/lib/ads/policy";
+import { adPlaceholdersEnabled, adsenseClient, adsenseConfigured, isLiveAdRoute } from "@/lib/ads/policy";
+import { track } from "@/lib/analytics/track";
+import { useViewedOnce } from "@/lib/analytics/use-viewed";
 
 type RealAdFormat = "auto" | "rectangle" | "horizontal" | "vertical" | "fluid";
 
 type RealAdProps = {
   slot: string;
+  /**
+   * Which labelled placement this is, for example `home-banner`. Views are counted under this name
+   * on the admin dashboard. Lower-case letters, digits and hyphens.
+   */
+  placement: string;
   format?: RealAdFormat;
   responsive?: boolean;
   layout?: "in-article";
@@ -22,6 +29,7 @@ type RealAdProps = {
  */
 export function RealAd({
   slot,
+  placement,
   format = "auto",
   responsive = true,
   layout,
@@ -30,8 +38,14 @@ export function RealAd({
 }: RealAdProps) {
   const pathname = usePathname();
   const pushed = useRef(false);
+  const box = useRef<HTMLDivElement>(null);
   const allowed = isLiveAdRoute(pathname);
   const configured = adsenseConfigured();
+  const placeholder = !configured && adPlaceholdersEnabled();
+
+  // Count a view when the slot has been at least half on screen for a second. Clicks happen inside
+  // the ad network's frame, which this page cannot see; they come from the network's own reports.
+  useViewedOnce(box, allowed && (configured || placeholder), () => track({ source: "website", adId: placement, type: "impression" }));
 
   useEffect(() => {
     if (!allowed || !configured) return;
@@ -54,10 +68,25 @@ export function RealAd({
     return null;
   }
 
+  if (placeholder) {
+    return (
+      <div
+        ref={box}
+        className={`grid place-items-center border border-dashed border-hazard/40 bg-hazard/[0.04] p-4 text-center ${className ?? ""}`}
+        style={{ minHeight }}
+      >
+        <p className="font-mono text-[10px] uppercase tracking-[0.04em] text-chalk/55">
+          Ad slot · {placement}
+          <span className="mt-1 block normal-case tracking-normal text-chalk/40">Test placeholder. AdSense isn&rsquo;t set up yet.</span>
+        </p>
+      </div>
+    );
+  }
+
   if (!configured) return null;
 
   return (
-    <div className={className} style={{ minHeight }}>
+    <div ref={box} className={className} style={{ minHeight }}>
       <ins
         className="adsbygoogle"
         style={{ display: "block" }}

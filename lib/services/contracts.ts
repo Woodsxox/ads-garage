@@ -2,25 +2,23 @@ import type { Campaign, ConnectedAccount, PlatformId } from "@/lib/domain/types"
 import type { AdDesign } from "@/lib/studio/model";
 
 /**
- * The seam between the UI and "wherever data lives".
- *
- * The frontend phase wires these to browser-storage mocks (`lib/services/mock/*`). The backend
- * phase replaces the wiring in `lib/services/index.ts` with real implementations; no component
- * should need to change.
+ * The seam between the UI and the Ads Garage API (`ads-backend`). Components call these and the
+ * hooks in `lib/account/data`; they never call `fetch` themselves. Every method needs a signed-in
+ * user and rejects with an `ApiError` (from `lib/account/session`) that carries the server's `code`.
  */
 
 export interface ProjectsRepository {
-  list(): AdDesign[];
-  get(id: string): AdDesign | undefined;
-  /** Resolves to false when the save only reached memory (storage full or unavailable). */
-  save(design: AdDesign): boolean;
-  remove(id: string): void;
-  duplicate(id: string): AdDesign | undefined;
-  /** Demo only: restore the seed projects. */
-  reset(): void;
+  /**
+   * Saves a design to the user's account. A design that has never been saved gets a new id from
+   * the server: use the returned design's id from then on.
+   */
+  save(design: AdDesign): Promise<AdDesign>;
+  remove(id: string): Promise<void>;
+  duplicate(id: string): Promise<AdDesign>;
 }
 
 export type CampaignInput = {
+  /** A design saved to the account. */
   design: AdDesign;
   platformId: PlatformId;
   name: string;
@@ -32,11 +30,8 @@ export type CampaignInput = {
 };
 
 export interface IntegrationsApi {
-  /** Real implementation: OAuth consent against the platform, tokens stored server-side. */
+  /** Today the server's connector is a simulation; later this becomes the platform's OAuth step. */
   connect(platformId: PlatformId): Promise<ConnectedAccount>;
   disconnect(platformId: PlatformId): Promise<void>;
-  /** Real implementation: validate, create the campaign through the platform API, return its state. */
   submitCampaign(input: CampaignInput): Promise<Campaign>;
-  /** Demo only: clear connections and submitted campaigns. */
-  reset(): void;
 }

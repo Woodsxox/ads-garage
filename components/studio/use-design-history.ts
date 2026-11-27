@@ -19,7 +19,10 @@ type Action =
   | { type: "update"; design: AdDesign }
   | { type: "undo" }
   | { type: "redo" }
-  | { type: "saved" };
+  /** The save that started at `version` finished. Edits made during the save stay unsaved. */
+  | { type: "saved"; version: number }
+  /** The server gave a new design its permanent id. Not an edit: no undo step, still saved. */
+  | { type: "setId"; id: string };
 
 function reducer(state: State, action: Action): State {
   switch (action.type) {
@@ -50,7 +53,11 @@ function reducer(state: State, action: Action): State {
       };
     }
     case "saved":
-      return { ...state, savedVersion: state.version };
+      return { ...state, savedVersion: Math.max(state.savedVersion, action.version) };
+    case "setId": {
+      const withId = (d: AdDesign) => ({ ...d, id: action.id });
+      return { ...state, present: withId(state.present), past: state.past.map(withId), future: state.future.map(withId) };
+    }
   }
 }
 
@@ -78,7 +85,10 @@ export function useDesignHistory(initial: AdDesign) {
     commit: () => dispatch({ type: "commit" }),
     undo: () => dispatch({ type: "undo" }),
     redo: () => dispatch({ type: "redo" }),
-    markSaved: () => dispatch({ type: "saved" }),
+    /** The current version, to pass to `markSaved` when a save of this version completes. */
+    version: state.version,
+    markSaved: (version: number) => dispatch({ type: "saved", version }),
+    setId: (id: string) => dispatch({ type: "setId", id }),
     canUndo: state.past.length > 0,
     canRedo: state.future.length > 0,
     dirty: state.version !== state.savedVersion,

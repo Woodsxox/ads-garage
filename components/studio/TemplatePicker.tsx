@@ -7,7 +7,7 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { Pill } from "@/components/ui/Pill";
 import { TILE_GRID } from "@/components/ui/tile";
 import { TEMPLATES, type StudioTemplate, instantiateTemplate } from "@/lib/demo/templates";
-import { useDemoPlan } from "@/lib/services/hooks";
+import { planAtLeast, usePlan } from "@/lib/account/data";
 
 const PREVIEW_NOW = "2026-01-01T00:00:00.000Z";
 const BOX = { w: 280, h: 190 };
@@ -23,8 +23,8 @@ function Thumb({ template }: { template: StudioTemplate }) {
 }
 
 export function TemplatePicker({ onPick }: { onPick: (template: StudioTemplate) => void }) {
-  const [plan, setPlan] = useDemoPlan();
-  const pro = plan === "pro";
+  const { planId, signedIn } = usePlan();
+  const pro = planAtLeast(planId, "pro");
 
   return (
     <div className="mx-auto max-w-[1800px] px-4 pb-8 pt-10 sm:px-6">
@@ -37,25 +37,20 @@ export function TemplatePicker({ onPick }: { onPick: (template: StudioTemplate) 
           </ButtonLink>
         }
       >
-        Pick a template. Everything is editable: text, images, buttons, colors and size. Designs save to this browser
+        Pick a template. Everything is editable: text, images, buttons, colors and size. Designs save to your account
         and export as PNG, HTML, JSON or code.
       </PageHeader>
 
       <p className="mb-6 font-body text-xs text-chalk/55">
-        {!pro ? (
-          <>
-            Templates marked Pro are previewed with the demo plan switch.{" "}
-            <button type="button" onClick={() => setPlan("pro")} className="text-hazard underline underline-offset-2">
-              Switch demo plan to Pro
-            </button>
-          </>
+        {pro ? (
+          <span className="font-mono text-[11px] uppercase tracking-[0.04em] text-torque">Your plan includes the Pro templates</span>
         ) : (
-          <span className="font-mono text-[11px] uppercase tracking-[0.04em] text-torque">
-            Demo plan: Pro ·{" "}
-            <button type="button" onClick={() => setPlan("starter")} className="underline underline-offset-2">
-              back to Starter
-            </button>
-          </span>
+          <>
+            Templates marked Pro need the Pro plan.{" "}
+            <a href="/plans" className="text-hazard underline underline-offset-2">
+              {signedIn ? "See plans" : "Compare plans"}
+            </a>
+          </>
         )}
       </p>
 
@@ -80,9 +75,9 @@ export function TemplatePicker({ onPick }: { onPick: (template: StudioTemplate) 
                 <p className="font-body text-sm leading-6 text-chalk/60">{template.description}</p>
                 <div className="mt-auto pt-3">
                   {locked ? (
-                    <Button variant="ghost" size="sm" onClick={() => setPlan("pro")}>
-                      <Icon name="lock" size={12} /> Unlock in demo
-                    </Button>
+                    <ButtonLink href="/plans" variant="ghost" size="sm">
+                      <Icon name="lock" size={12} /> Needs Pro
+                    </ButtonLink>
                   ) : (
                     <Button size="sm" onClick={() => onPick(template)}>
                       Use template <Icon name="arrowRight" size={13} />

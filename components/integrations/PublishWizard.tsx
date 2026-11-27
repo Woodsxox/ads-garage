@@ -7,9 +7,11 @@ import { DesignCanvas } from "@/components/studio/DesignCanvas";
 import { Button, ButtonLink } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
 import { PLATFORMS, getPlatform } from "@/lib/demo/platforms";
-import type { Campaign, CheckResult, Platform, PlatformId } from "@/lib/domain/types";
+import { planAtLeast, useMyAccounts, useMyProjects, usePlan } from "@/lib/account/data";
+import { ApiError } from "@/lib/account/session";
+import type { Campaign, CheckResult, ConnectedAccount, Platform, PlatformId } from "@/lib/domain/types";
 import { integrationsService } from "@/lib/services";
-import { useAccounts, useProjects } from "@/lib/services/hooks";
+import type { AdDesign } from "@/lib/studio/model";
 import { summarize, validateForPlatform } from "@/lib/studio/validate";
 
 const STEPS = ["Design", "Platform", "Checks", "Campaign", "Review"] as const;
@@ -23,26 +25,46 @@ type Form = {
   audience: string;
 };
 
-const DEFAULT_FORM: Form = {
+const isoDay = (offsetDays: number) => new Date(Date.now() + offsetDays * 86_400_000).toISOString().slice(0, 10);
+
+/** Starts today and runs for four weeks, so the default dates are always valid. */
+const defaultForm = (): Form => ({
   name: "",
   objective: "traffic",
   dailyBudget: 10,
-  startDate: "2026-11-01",
-  endDate: "2026-11-30",
+  startDate: isoDay(0),
+  endDate: isoDay(28),
   audience: "Home workshop owners, 25–54",
-};
+});
+
+const NO_PROJECTS: AdDesign[] = [];
+const NO_ACCOUNTS: ConnectedAccount[] = [];
+
+/** The server's reason a campaign was refused, in words. */
+function explain(error: unknown): string {
+  if (!(error instanceof ApiError)) return "Submission failed. Try again.";
+  if (error.code === "PLAN_REQUIRED") return "Publishing needs the Pro plan.";
+  if (error.code === "ACCOUNT_NOT_CONNECTED") return "Connect this platform first.";
+  if (error.code === "CAMPAIGN_CHECKS_FAILED" && Array.isArray(error.details)) {
+    return `This design doesn't meet the platform's requirements: ${(error.details as { label?: string }[]).map((d) => d.label).filter(Boolean).join(", ")}.`;
+  }
+  if (error.code === "INVALID_CAMPAIGN_DATES" && Array.isArray(error.details)) return `Check the dates: ${(error.details as string[]).join(", ")}.`;
+  return error.message;
+}
 
 const STATUS_ICON = { pass: ["check", "text-torque"], warn: ["alert", "text-hazard"], fail: ["x", "text-flag"] } as const;
 
 const INPUT = "w-full border border-white/15 bg-bay-floor px-3 py-2 font-body text-sm text-chalk";
 
 export function PublishWizard({ initialDesignId, initialPlatformId }: { initialDesignId: string | null; initialPlatformId: PlatformId | null }) {
-  const projects = useProjects();
-  const accounts = useAccounts();
+  const projects = useMyProjects().data ?? NO_PROJECTS;
+  const accounts = useMyAccounts().data ?? NO_ACCOUNTS;
+  const { planId } = usePlan();
+  const canPublish = planAtLeast(planId, "pro");
   const [step, setStep] = useState(initialDesignId ? 1 : 0);
   const [designId, setDesignId] = useState<string | null>(initialDesignId);
   const [platformId, setPlatformId] = useState<PlatformId | null>(initialPlatformId);
-  const [form, setForm] = useState<Form>(DEFAULT_FORM);
+  const [form, setForm] = useState<Form>(defaultForm);
   const [connecting, setConnecting] = useState<Platform | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -84,7 +106,7 @@ export function PublishWizard({ initialDesignId, initialPlatformId }: { initialD
       const campaign = await integrationsService.submitCampaign({ design, platformId: platform.id, ...form, name: nameValue });
       setSubmitted(campaign);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Submission failed.");
+      setError(explain(err));
     } finally {
       setSubmitting(false);
     }
@@ -95,19 +117,20 @@ export function PublishWizard({ initialDesignId, initialPlatformId }: { initialD
     setStep(0);
     setDesignId(null);
     setPlatformId(null);
-    setForm(DEFAULT_FORM);
+    setForm(defaultForm());
   };
 
   if (submitted) {
     return (
       <div className="border border-torque/60 bg-torque/10 p-6" role="status" aria-live="polite">
         <p className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.04em] text-torque">
-          <Icon name="check" size={14} /> Submitted (simulated)
+          <Icon name="check" size={14} /> Submitted{submitted.simulated ? " (simulated)" : ""}
         </p>
         <h3 className="mt-2 font-display text-2xl tracking-[0.04em]">{submitted.name}</h3>
         <p className="mt-2 max-w-xl font-body text-sm leading-6 text-chalk/75">
-          Nothing was sent to {platform?.name}. Watch the status change in the list below: it moves through review
-          on a timer, to show how real status tracking will look.
+          {submitted.simulated
+            ? `Saved to your account. Nothing was sent to ${platform?.name} yet, because the connection is simulated until the platform approves Ads Garage. Watch the status change in the list below.`
+            : `Sent to ${platform?.name}. Its review status appears in the list below.`}
         </p>
         <div className="mt-4 flex flex-wrap gap-3">
           <ButtonLink href="#campaigns" variant="secondary">
@@ -123,6 +146,17 @@ export function PublishWizard({ initialDesignId, initialPlatformId }: { initialD
 
   return (
     <div className="rounded-xl bg-bay-wall">
+      {!canPublish ? (
+        <p className="flex items-start gap-2 border-b border-white/10 p-4 font-body text-sm text-chalk/75" role="note">
+          <Icon name="lock" size={14} className="mt-1 shrink-0 text-hazard" />
+          <span>
+            Publishing is part of the Pro plan. You can walk through the steps and run the checks, but submitting needs Pro.{" "}
+            <Link href="/plans" className="text-hazard underline underline-offset-2">
+              See plans
+            </Link>
+          </span>
+        </p>
+      ) : null}
       <ol className="flex flex-wrap border-b border-white/10" aria-label="Workflow steps">
         {STEPS.map((label, i) => (
           <li key={label} className="flex-1" aria-current={i === step ? "step" : undefined}>
@@ -182,7 +216,7 @@ export function PublishWizard({ initialDesignId, initialPlatformId }: { initialD
         {step === 1 ? (
           <div>
             <h3 className="font-display text-lg tracking-[0.04em]">Choose a platform</h3>
-            <p className="mt-1 font-body text-sm text-chalk/60">Only connected platforms can be selected. Connections are simulated.</p>
+            <p className="mt-1 font-body text-sm text-chalk/60">Only connected platforms can be selected. Connections are simulated for now.</p>
             <ul className="mt-4 grid gap-3 sm:grid-cols-2">
               {PLATFORMS.map((p) => {
                 const isConnected = accounts.some((a) => a.platformId === p.id);
@@ -192,7 +226,7 @@ export function PublishWizard({ initialDesignId, initialPlatformId }: { initialD
                     <span>
                       <span className="block font-body text-sm text-chalk">{p.name}</span>
                       <span className={`font-mono text-[10px] uppercase tracking-[0.04em] ${isConnected ? "text-torque" : "text-chalk/50"}`}>
-                        {isConnected ? "Connected (demo)" : "Not connected"}
+                        {isConnected ? "Connected" : "Not connected"}
                       </span>
                     </span>
                     {isConnected ? (
@@ -315,8 +349,8 @@ export function PublishWizard({ initialDesignId, initialPlatformId }: { initialD
                 {error}
               </p>
             ) : null}
-            <Button className="mt-4" onClick={submit} disabled={submitting}>
-              {submitting ? "Submitting…" : "Submit campaign (simulated)"}
+            <Button className="mt-4" onClick={submit} disabled={submitting || !canPublish}>
+              {submitting ? "Submitting…" : canPublish ? "Submit campaign" : "Submitting needs Pro"}
             </Button>
           </div>
         ) : null}

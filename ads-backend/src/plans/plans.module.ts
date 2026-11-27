@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { RevenueModule } from '../analytics/revenue.module.js';
 import type { AppConfig } from '../config/configuration.js';
 import { BillingEventRecord } from './billing/billing-event.entity.js';
 import { BillingController } from './billing/billing.controller.js';
@@ -13,7 +14,7 @@ import { PlanGuard } from './require-plan.decorator.js';
 import { Subscription } from './subscription.entity.js';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([Subscription, BillingEventRecord])],
+  imports: [TypeOrmModule.forFeature([Subscription, BillingEventRecord]), RevenueModule],
   controllers: [PlansController, BillingController],
   providers: [
     EntitlementsService,

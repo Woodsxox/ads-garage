@@ -18,7 +18,23 @@ describe('database (e2e)', () => {
     const tables = metadata.map((m) => m.tableName);
     expect(new Set(tables).size).toBe(tables.length);
     expect(tables.sort()).toEqual(
-      ['ai_usage', 'billing_events', 'campaigns', 'connected_accounts', 'lesson_progress', 'projects', 'refresh_tokens', 'subscriptions', 'user_badges', 'users'].sort(),
+      [
+        'ad_events',
+        'ai_usage',
+        'billing_events',
+        'campaigns',
+        'connected_accounts',
+        'lesson_progress',
+        'partners',
+        'platform_metrics_daily',
+        'projects',
+        'refresh_tokens',
+        'revenue_entries',
+        'subscriptions',
+        'user_badges',
+        'users',
+        'website_ad_earnings_daily',
+      ].sort(),
     );
   });
 

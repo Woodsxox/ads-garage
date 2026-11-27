@@ -6,6 +6,8 @@ import { Subscription } from '../plans/subscription.entity.js';
 import { Project } from '../projects/project.entity.js';
 import { User } from '../users/user.entity.js';
 import { AiUsage } from '../ai/ai-usage.entity.js';
+import { Partner } from '../admin/partners/partner.entity.js';
+import { AdEvent, PlatformMetricsDaily, RevenueEntry, WebsiteAdEarningsDaily } from '../analytics/analytics.entities.js';
 
 /**
  * Every entity, in one list. The app and the migration CLI both read it, so a table cannot exist
@@ -22,4 +24,9 @@ export const ENTITIES = [
   ConnectedAccount,
   Campaign,
   AiUsage,
+  AdEvent,
+  PlatformMetricsDaily,
+  WebsiteAdEarningsDaily,
+  RevenueEntry,
+  Partner,
 ];

@@ -18,7 +18,7 @@ export function EditorialArticle({ doc }: { doc: EditorialDoc }) {
       </h1>
       <p className="mt-4 font-body text-base leading-7 text-chalk/75">{doc.description}</p>
 
-      <RealAd className="mt-8" slot={DISPLAY_SLOT} format="horizontal" responsive minHeight={90} />
+      <RealAd className="mt-8" slot={DISPLAY_SLOT} placement={`${doc.kind}-article-top`} format="horizontal" responsive minHeight={90} />
 
       {doc.paragraphs.map((paragraph, index) => (
         <div key={paragraph}>
@@ -27,6 +27,7 @@ export function EditorialArticle({ doc }: { doc: EditorialDoc }) {
             <RealAd
               className="my-8"
               slot={ARTICLE_SLOT}
+              placement={`${doc.kind}-article-middle`}
               format="fluid"
               layout="in-article"
               responsive

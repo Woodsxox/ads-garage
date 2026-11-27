@@ -18,7 +18,7 @@ export class Subscription {
   id: string;
 
   @Index({ unique: true })
-  @Column({ type: 'varchar', length: 36 })
+  @Column({ type: 'varchar' }) // No length: on Postgres a foreign key takes the referenced uuid type, which has none.
   userId: string;
 
   @ManyToOne(() => User, { onDelete: 'CASCADE', nullable: false })

@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { LogoMark } from "@/components/chrome/Logo";
 import { isActive, TOP_NAV } from "@/components/chrome/nav";
 import { useNavMode } from "@/components/chrome/nav-mode";
+import { useSession } from "@/lib/account/data";
 
 const LINK = "font-display text-[14px] font-medium uppercase tracking-[0.06em] transition-colors hover:text-hazard";
 
@@ -23,6 +24,8 @@ export function SiteHeader() {
   const pathname = usePathname();
   const [navMode, setNavMode] = useNavMode();
   const top = navMode === "top";
+  const session = useSession();
+  const user = session.status === "signed-in" ? session.user : null;
 
   return (
     <header className="fixed inset-x-0 top-0 z-40 border-b border-white/10 bg-bay-floor/95 backdrop-blur">
@@ -79,6 +82,22 @@ export function SiteHeader() {
               </button>
             ))}
           </div>
+          <Link
+            href="/account"
+            aria-current={pathname === "/account" ? "page" : undefined}
+            className="inline-flex max-w-[180px] items-center gap-2 rounded-full border border-white/20 px-4 py-2 font-display text-[13px] font-medium text-chalk transition-colors hover:border-hazard hover:text-hazard"
+          >
+            {user ? (
+              <>
+                <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-hazard" />
+                <span className="truncate">{user.displayName ?? user.email.split("@")[0]}</span>
+              </>
+            ) : session.status === "loading" ? (
+              <span className="text-chalk/50">Account</span>
+            ) : (
+              "Sign in"
+            )}
+          </Link>
         </nav>
       </div>
     </header>

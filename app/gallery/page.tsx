@@ -26,5 +26,5 @@ export default async function GalleryPage({ searchParams }: { searchParams: Prom
   if (state && (AVAILABILITY_ORDER as string[]).includes(state)) initial.state = state as GalleryFilters["state"];
   if (q) initial.q = q.slice(0, 80);
 
-  return <GalleryView initial={Object.keys(initial).length > 0 ? initial : null} slot={<SponsoredSlot />} />;
+  return <GalleryView initial={Object.keys(initial).length > 0 ? initial : null} slot={<SponsoredSlot placement="gallery-grid" />} />;
 }

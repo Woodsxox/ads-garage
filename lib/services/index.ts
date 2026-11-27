@@ -1,10 +1,6 @@
 import type { IntegrationsApi, ProjectsRepository } from "@/lib/services/contracts";
-import { mockIntegrations } from "@/lib/services/mock/integrations";
-import { localProjects } from "@/lib/services/mock/projects";
+import { apiIntegrations, apiProjects } from "@/lib/services/api";
 
-/**
- * Service wiring. This is the only file that decides mock vs. real.
- * Backend phase: import real implementations here and delete the mock imports.
- */
-export const projectsService: ProjectsRepository = localProjects;
-export const integrationsService: IntegrationsApi = mockIntegrations;
+/** Service wiring: the only file that decides where data comes from. It is the Ads Garage API. */
+export const projectsService: ProjectsRepository = apiProjects;
+export const integrationsService: IntegrationsApi = apiIntegrations;
